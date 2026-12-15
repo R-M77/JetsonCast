@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import struct
 import subprocess
@@ -15,6 +16,7 @@ import tempfile
 import urllib.request
 
 SOURCE = Path(__file__).resolve().parent
+DRM_ROOT = Path('/sys/class/drm')
 sys.path.insert(0, str(SOURCE / 'src'))
 from lite import asset_names, player_defaults, select_lite
 VERSION = '0.1.0'
@@ -106,7 +108,7 @@ def preflight(args):
     elif display == 'X11':
         print('Desktop: X11 display detected.')
     else:
-        print('Desktop: no display detected. Sign in on the TV and open a terminal there to launch the receiver.')
+        print('Desktop: no graphical session detected in this shell. Launch the receiver from the TV desktop.')
     if version == '24.04':
         print('Ubuntu 24.04 startup is unverified; see docs/compatibility.md if AppArmor blocks Electron.')
     if not ldd:
@@ -393,9 +395,47 @@ def configure(args):
     print('Saved. Close and reopen Jetson Cast to apply.')
 
 
+def connector_state(path, allowed):
+    """Only return known kernel states, even if a connector vanishes mid-check."""
+    try:
+        value = path.read_text(encoding='ascii').strip()
+    except (OSError, UnicodeError):
+        return 'unavailable'
+    return value if value in allowed else 'unknown'
+
+
+def display_diagnostics(root):
+    """Report external ports separately. A connected monitor may not be the TV."""
+    try:
+        ports = sorted(p for p in root.iterdir()
+                       if re.fullmatch(r'card[0-9]+-(?:HDMI-[AB]|DP)-[0-9]+(?:-[0-9]+)*', p.name))
+    except OSError:
+        ports = []
+    if not ports:
+        return ['HDMI/DisplayPort status unavailable. Check the TV input and desktop display settings.']
+
+    lines = []
+    for port in ports:
+        status = connector_state(port / 'status', ('connected', 'disconnected', 'unknown'))
+        enabled = connector_state(port / 'enabled', ('enabled', 'disabled'))
+        if status == 'disconnected':
+            hint = 'Check TV power, cable and adapter, then run doctor again.'
+        elif status == 'connected' and enabled == 'disabled':
+            hint = 'Check whether this output is turned on in desktop display settings.'
+        elif status == 'connected' and enabled == 'enabled':
+            hint = 'If blank, check the TV input and try a supported display mode.'
+        else:
+            hint = 'Inconclusive. Check the TV input and desktop display settings.'
+        lines.append(f'{port.name}: {status}, {enabled}. {hint}')
+    return lines
+
+
 def doctor(args):
     print('Jetson Cast doctor — no tokens, IP addresses, history or account data collected')
     _, _, ldd = preflight(args)
+    print('TV outputs (driver snapshot only, cannot confirm a picture):')
+    for line in display_diagnostics(DRM_ROOT):
+        print(' ', line)
     base, _, _, autostart = locations(getattr(args, 'lite', False))
     check_managed_tree(base)
     managed = owned(base / 'INSTALLATION')

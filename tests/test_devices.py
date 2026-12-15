@@ -66,6 +66,73 @@ class DeviceSelectionTests(unittest.TestCase):
                 self.assertIn(profile['architecture'], installer.RELEASES)
 
 
+class DisplayTests(unittest.TestCase):
+    """Synthetic Linux connector snapshots. No physical TV or display server required."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def port(self, name, status, enabled):
+        port = self.root / name
+        port.mkdir()
+        (port / 'status').write_bytes(status)
+        if enabled is not None:
+            (port / 'enabled').write_bytes(enabled)
+        return port
+
+    def test_separate_ports_and_ignore_internal_panel(self):
+        self.port('card1-DP-2-1', b'connected\n', b'disabled\n')
+        self.port('card0-eDP-1', b'connected', b'enabled')
+        self.port('card0-HDMI-A-1', b'disconnected', b'disabled')
+        lines = installer.display_diagnostics(self.root)
+        self.assertEqual(len(lines), 2)
+        self.assertIn('card0-HDMI-A-1: disconnected, disabled. Check TV power', lines[0])
+        self.assertIn('card1-DP-2-1: connected, disabled. Check whether this output', lines[1])
+
+    def test_missing_or_unreadable_attributes_do_not_hide_other_ports(self):
+        self.port('card0-DP-1', b'connected', None)
+        self.port('card0-DP-2', b'\xff', b'enabled')
+        self.port('card0-DP-3', b'unknown', b'disabled')
+        self.port('card0-DP-4', b'private-value', b'private-value')
+        self.port('card0-DP-5-private', b'connected', b'enabled')
+        lines = installer.display_diagnostics(self.root)
+        self.assertEqual(len(lines), 4)
+        self.assertIn('connected, unavailable', lines[0])
+        self.assertIn('unavailable, enabled', lines[1])
+        self.assertIn('unknown, disabled', lines[2])
+        self.assertIn('unknown, unknown', lines[3])
+        self.assertTrue(all('Inconclusive' in line and 'private' not in line for line in lines))
+
+    def test_absent_driver_is_not_a_disconnected_tv(self):
+        for root in (self.root, self.root / 'missing'):
+            lines = installer.display_diagnostics(root)
+            self.assertEqual(len(lines), 1)
+            self.assertIn('status unavailable', lines[0])
+
+    def test_doctor_from_shell_without_desktop(self):
+        port = self.port('card0-DP-1', b'connected\n', b'enabled\n')
+        (port / 'edid').write_bytes(b'synthetic-monitor-serial')
+        locations = tuple(self.root / name for name in ('app', 'bin', 'desktop', 'startup'))
+        output = io.StringIO()
+        with patch.object(sys, 'argv', ['install.py', 'doctor']), \
+             patch.object(sys, 'platform', 'linux'), \
+             patch.object(os, 'geteuid', return_value=1000, create=True), \
+             patch.object(installer.platform, 'freedesktop_os_release', return_value=UBUNTU, create=True), \
+             patch.object(installer.platform, 'machine', return_value='aarch64'), \
+             patch.object(installer, 'DRM_ROOT', self.root), \
+             patch.object(installer, 'locations', return_value=locations), \
+             patch.object(installer.shutil, 'which', return_value=None), \
+             patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(output):
+            self.assertEqual(installer.main(), 0)
+        self.assertIn('no graphical session detected in this shell', output.getvalue())
+        self.assertIn('card0-DP-1: connected, enabled. If blank', output.getvalue())
+        self.assertIn('cannot confirm a picture', output.getvalue())
+        self.assertNotIn('synthetic-monitor-serial', output.getvalue())
+        self.assertEqual(list(self.root.iterdir()), [port])
+
+
 class PreflightTests(unittest.TestCase):
     def test_display_session(self):
         self.assertIsNone(installer.desktop_session({}))
@@ -89,7 +156,7 @@ class PreflightTests(unittest.TestCase):
                  patch.object(installer, 'download') as download, \
                  contextlib.redirect_stdout(output):
                 self.assertEqual(installer.main(), 0)
-            self.assertIn('no display detected', output.getvalue())
+            self.assertIn('no graphical session detected in this shell', output.getvalue())
             self.assertIn('Plan: VacuumTube', output.getvalue())
             download.assert_not_called()
             self.assertEqual(list(root.iterdir()), [])

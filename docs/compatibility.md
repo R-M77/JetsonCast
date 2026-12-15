@@ -101,10 +101,46 @@ for memory, service isolation and DNS availability considerations.
 
 | Symptom | What to check |
 | --- | --- |
+| Phone connects but TV says “No signal” | [Check the receiver's display output](#tv-says-no-signal) while the screen is blank. |
 | Jetson Cast is missing from the Cast menu | Open Jetson Cast on the computer. In its window, press `Ctrl+O` and check **Device Discoverability**. Verify that the YouTube app has local network access if prompted. Check whether guest Wi-Fi or client isolation prevents the devices from communicating. |
 | Video plays without TV sound | Confirm the TV is on the correct input and unmuted. Check the Ubuntu sound settings for the active HDMI or DisplayPort output. Run `python3 install.py configure` from the checkout to revisit setup choices. |
 | Fullscreen or idle artwork behaves unexpectedly | Try an X11 desktop session, where available. Use `python3 install.py doctor` from the checkout to check the installation. |
 | Setup reports missing desktop libraries | Use a full Ubuntu desktop for your device. Ask your desktop administrator to install the packages that provide the library names shown by setup. |
 | Video stutters | Lower the playback quality and retest. High resolutions and hardware decoding depend on the device and codec. |
+
+### TV says “No signal”
+
+Your phone can reach Jetson Cast even when the TV has no picture. Select the
+input that matches the cable. While the problem is happening, run this from
+the checkout on the receiver as your regular user, locally or over SSH.
+
+```sh
+python3 install.py doctor
+```
+
+The desktop line describes the shell running the command. An SSH session can
+lack a graphical desktop even when the receiver has one. Look under **TV outputs**
+for the port connected to your TV. The [Jetson Orin Nano developer kit](../devices/jetson-orin-nano/README.md)
+uses DisplayPort (`DP`) even if the cable ends in HDMI at the TV.
+
+For example, these two lines represent synthetic driver readings.
+
+```text
+  card0-DP-1: connected, disabled. Check whether this output is turned on in desktop display settings.
+  card0-HDMI-A-1: disconnected, disabled. Check TV power, cable and adapter, then run doctor again.
+```
+
+| Reading for the TV port | Next step |
+| --- | --- |
+| `disconnected` | Turn the TV on, reseat the cable and check any adapter. Rerun the command after each change. |
+| `connected, disabled` | Open Ubuntu Settings → Displays on the receiver and check that the TV output is enabled. |
+| `connected, enabled` | Check the selected TV input and a resolution and refresh rate the TV supports. If the desktop is visible, check which screen has the player window. |
+| `unknown` or `unavailable` | Check Displays directly. The driver may not expose the reading. |
+
+The check reads only [Linux connector status and enabled flags](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/drm_sysfs.c)
+under `/sys/class/drm` for HDMI and DisplayPort. It skips monitor identification
+data (EDID) and leaves display settings alone. These readings can change between
+checks. They cannot identify the TV, confirm a visible picture or tell you why
+an earlier dropout happened.
 
 [Back to quick start](../README.md#quick-start) · [Network and security](../SECURITY.md)
