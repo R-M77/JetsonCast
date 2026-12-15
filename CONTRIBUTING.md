@@ -7,7 +7,11 @@ the username in their noreply address. Set `GIT_AUTHOR_DATE` and
 `GIT_COMMITTER_DATE` to UTC when committing (for example,
 `GIT_AUTHOR_DATE="$(date -u +%FT%TZ)" GIT_COMMITTER_DATE="$(date -u +%FT%TZ)" git commit`).
 Use local merges with compliant metadata; GitHub-generated merge commits may
-fail the same guard. Do not attach account profiles, private network configuration or
+fail the same guard. Two previously published commits have reviewed identity and
+timestamp findings. The guard reports these by exact commit ID and still checks
+their messages and files. All new commits must follow the rules above.
+
+Do not attach account profiles, private network configuration or
 unredacted desktop screenshots. See [repeatable validation](docs/validation.md).
 
 Project skills for Codex and Claude Code are included. [Start here](docs/developers.md).

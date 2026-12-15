@@ -2,6 +2,7 @@ from pathlib import Path
 import struct
 import sys
 import unittest
+from unittest.mock import patch
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
@@ -23,6 +24,16 @@ GIF_IMAGE = b'\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00\x3b'
 
 
 class PrivacyMetadataTests(unittest.TestCase):
+    def test_historical_review_is_limited_to_exact_commit_and_rules(self):
+        reviewed = '1' * 40
+        with patch.object(privacy_check, 'REVIEWED_METADATA_COMMITS', {reviewed}):
+            for rule in ('unapproved-Git-identity', 'non-UTC-Git-timestamp'):
+                self.assertTrue(privacy_check.reviewed_metadata(reviewed, rule))
+                self.assertFalse(privacy_check.reviewed_metadata(reviewed[:12], rule))
+                self.assertFalse(privacy_check.reviewed_metadata(reviewed[:-1] + '2', rule))
+            for rule in ('access-token', 'non-GitHub-email', 'new-rule'):
+                self.assertFalse(privacy_check.reviewed_metadata(reviewed, rule))
+
     def test_png_accepts_display_parameters_and_rejects_provenance(self):
         display = png_chunk(b'pHYs', struct.pack('>IIB', 3780, 3780, 1))
         self.assertEqual(privacy_check.inspect('sample.png', png(display)), [])
